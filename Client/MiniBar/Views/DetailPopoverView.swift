@@ -228,6 +228,7 @@ struct DetailPopoverView: View {
                     let statusLabel = !c.activated ? "未启用" : (!c.active ? "未运行" : (isOK ? "正常" : c.cacheStatus))
                     let usedRatio = c.cacheLimitBytes > 0 ? min(max(Double(c.cacheUsedBytes) / Double(c.cacheLimitBytes), 0), 1) : 0
                     let regText = c.registrationStatus == 1 ? "已注册" : "未注册"
+                    let pressurePct = Int((c.cachePressure * 100).rounded())
 
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
@@ -263,7 +264,7 @@ struct DetailPopoverView: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack {
-                                    Text("吐出省流")
+                                    Text("提供给客户端")
                                         .foregroundColor(.secondary)
                                     Spacer()
                                     Text(formatDiskBytes(c.returnedToClientsBytes))
@@ -288,7 +289,7 @@ struct DetailPopoverView: View {
 
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack {
-                                    Text("回源拉取")
+                                    Text("由来源提供")
                                         .foregroundColor(.secondary)
                                     Spacer()
                                     Text(formatDiskBytes(c.storedFromOriginBytes))
@@ -302,11 +303,11 @@ struct DetailPopoverView: View {
                                         .foregroundColor(.primary.opacity(0.85))
                                 }
                                 HStack {
-                                    Text("压力/注册")
+                                    Text("缓存压力/注册")
                                         .foregroundColor(.secondary)
                                     Spacer()
-                                    Text("\(String(format: "%.1f", c.cachePressure)) · \(regText)")
-                                        .foregroundColor(c.registrationStatus == 1 ? .primary.opacity(0.85) : .orange)
+                                    Text("\(pressurePct)% · \(regText)")
+                                        .foregroundColor(c.registrationStatus == 1 && pressurePct <= 50 ? .primary.opacity(0.85) : .orange)
                                 }
                             }
                             .frame(maxWidth: .infinity)
