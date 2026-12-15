@@ -38,6 +38,24 @@ public struct KernelHealthInfo: Codable {
     }
 }
 
+public struct ContentCachingInfo: Codable {
+    public let active: Bool
+    public let activated: Bool
+    public let cacheStatus: String
+    public let registrationStatus: Int
+    public let actualUsedBytes: UInt64
+    public let cacheUsedBytes: UInt64
+    public let cacheLimitBytes: UInt64
+    public let cachePressure: Double
+    public let returnedToClientsBytes: UInt64
+    public let storedFromOriginBytes: UInt64
+    public let macSoftwareBytes: UInt64
+    public let iosSoftwareBytes: UInt64
+    public let icloudBytes: UInt64
+    public let moviesBytes: UInt64
+    public let otherBytes: UInt64
+}
+
 public struct MetricsData: Codable {
     public let uptimeSeconds: Int
     public let loadAvg: [Double]
@@ -60,6 +78,7 @@ public struct MetricsData: Codable {
     public let topProcesses: [TopProcessItem]
     public let diskVolumes: [DiskVolumeItem]?
     public let kernelHealth: KernelHealthInfo?
+    public let contentCaching: ContentCachingInfo?
 }
 
 public struct TopProcessItem: Codable {
