@@ -32,6 +32,24 @@ public struct KernelHealthInfo: Codable {
     public let recentAlerts: Int
 }
 
+public struct ContentCachingInfo: Codable {
+    public let active: Bool
+    public let activated: Bool
+    public let cacheStatus: String
+    public let registrationStatus: Int
+    public let actualUsedBytes: UInt64
+    public let cacheUsedBytes: UInt64
+    public let cacheLimitBytes: UInt64
+    public let cachePressure: Double
+    public let returnedToClientsBytes: UInt64
+    public let storedFromOriginBytes: UInt64
+    public let macSoftwareBytes: UInt64
+    public let iosSoftwareBytes: UInt64
+    public let icloudBytes: UInt64
+    public let moviesBytes: UInt64
+    public let otherBytes: UInt64
+}
+
 public struct MetricsPayload: Codable {
     public let uptimeSeconds: Int
     public let loadAvg: [Double]
@@ -54,6 +72,7 @@ public struct MetricsPayload: Codable {
     public let topProcesses: [TopProcess]
     public let diskVolumes: [DiskVolumeInfo]
     public let kernelHealth: KernelHealthInfo
+    public let contentCaching: ContentCachingInfo?
 }
 
 public final class MetricsCollector {
@@ -72,6 +91,11 @@ public final class MetricsCollector {
     private var lastDiskSpaceCheckTime: Date = .distantPast
     private var cachedDiskVolumes: [DiskVolumeInfo] = []
     private let diskSpaceInterval: TimeInterval = 600
+
+    // 10 分钟低频缓存：内容缓存状态
+    private var lastContentCacheCheckTime: Date = .distantPast
+    private var cachedContentCaching: ContentCachingInfo?
+    private let contentCacheInterval: TimeInterval = 600
 
     // 外接盘 SMART 长周期缓存（6 小时更新一次，休眠绝不打扰）
     private var smartCache: [String: (status: String, checkedAt: Date)] = [:]
@@ -99,6 +123,7 @@ public final class MetricsCollector {
         _ = getDiskThroughput()
         _ = getDiskVolumesCached()
         _ = getRealTopProcesses()
+        _ = getContentCachingCached()
     }
 
     public func getCPUUsage() -> Double {
@@ -183,7 +208,6 @@ public final class MetricsCollector {
         return 0
     }
 
-    // 核心修复：优先从文件名提取真实的崩溃时间（如 2026-11-16-082719），绝不被系统归档改写 mtime 误导
     private func parseDiagnosticReportDate(filename: String, fullPath: String, formatter: DateFormatter) -> Date? {
         if let range = filename.range(of: #"\d{4}-\d{2}-\d{2}-\d{6}"#, options: .regularExpression) {
             let dateStr = String(filename[range])
@@ -191,7 +215,6 @@ public final class MetricsCollector {
                 return parsed
             }
         }
-        // 兜底：若文件名无时间戳，只取文件创建时间 (creationDate)，不取会被 _analyticsd 改写的 modificationDate
         if let attrs = try? FileManager.default.attributesOfItem(atPath: fullPath) {
             return attrs[.creationDate] as? Date
         }
@@ -272,6 +295,66 @@ public final class MetricsCollector {
             zleakActive: readSysctlInt("kern.zleak.active"),
             recentAlerts: getRecentDiagnosticAlertsCount(bootDate: bootDate)
         )
+    }
+
+    // 新增：10 分钟低频采集 macOS 内容缓存状态（纯读 AssetCacheManagerUtil --json 标准输出）
+    public func getContentCachingCached() -> ContentCachingInfo? {
+        let now = Date()
+        if cachedContentCaching != nil && now.timeIntervalSince(lastContentCacheCheckTime) < contentCacheInterval {
+            return cachedContentCaching
+        }
+
+        let task = Process()
+        task.launchPath = "/usr/bin/AssetCacheManagerUtil"
+        task.arguments = ["status", "--json"]
+        let outPipe = Pipe()
+        task.standardOutput = outPipe
+        task.standardError = FileHandle.nullDevice
+
+        do {
+            try task.run()
+        } catch {
+            lastContentCacheCheckTime = now
+            return cachedContentCaching
+        }
+
+        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+
+        guard let root = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
+              let res = root["result"] as? [String: Any] else {
+            lastContentCacheCheckTime = now
+            return cachedContentCaching
+        }
+
+        let details = res["CacheDetails"] as? [String: Any] ?? [:]
+
+        func u64(_ dict: [String: Any], _ key: String) -> UInt64 {
+            if let num = dict[key] as? NSNumber { return num.uint64Value }
+            return 0
+        }
+
+        let info = ContentCachingInfo(
+            active: (res["Active"] as? Bool) ?? false,
+            activated: (res["Activated"] as? Bool) ?? false,
+            cacheStatus: (res["CacheStatus"] as? String) ?? "Unknown",
+            registrationStatus: (res["RegistrationStatus"] as? Int) ?? 0,
+            actualUsedBytes: u64(res, "ActualCacheUsed"),
+            cacheUsedBytes: u64(res, "CacheUsed"),
+            cacheLimitBytes: u64(res, "CacheLimit"),
+            cachePressure: (res["MaxCachePressureLast1Hour"] as? Double) ?? 0.0,
+            returnedToClientsBytes: u64(res, "TotalBytesReturnedToClients"),
+            storedFromOriginBytes: u64(res, "TotalBytesStoredFromOrigin"),
+            macSoftwareBytes: u64(details, "Mac Software"),
+            iosSoftwareBytes: u64(details, "iOS Software"),
+            icloudBytes: u64(details, "iCloud"),
+            moviesBytes: u64(details, "Movies"),
+            otherBytes: u64(details, "Other")
+        )
+
+        cachedContentCaching = info
+        lastContentCacheCheckTime = now
+        return info
     }
 
     public func getNetworkThroughput() -> (rxSec: UInt64, txSec: UInt64, totalRx: UInt64, totalTx: UInt64) {
@@ -554,6 +637,7 @@ public final class MetricsCollector {
         let processData = getRealTopProcesses()
         let volumes = getDiskVolumesCached()
         let kernelHealth = getKernelHealth(wiredMB: mem.wiredMB, wiredPercent: mem.wiredPercent, bootDate: bootDate)
+        let contentCaching = getContentCachingCached()
 
         var load = [Double](repeating: 0.0, count: 3)
         getloadavg(&load, 3)
@@ -579,7 +663,8 @@ public final class MetricsCollector {
             processCount: processData.processCount,
             topProcesses: processData.top,
             diskVolumes: volumes,
-            kernelHealth: kernelHealth
+            kernelHealth: kernelHealth,
+            contentCaching: contentCaching
         )
     }
 }
