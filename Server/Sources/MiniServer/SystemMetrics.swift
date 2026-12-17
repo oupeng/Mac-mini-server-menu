@@ -297,7 +297,6 @@ public final class MetricsCollector {
         )
     }
 
-    // 新增：10 分钟低频采集 macOS 内容缓存状态（纯读 AssetCacheManagerUtil --json 标准输出）
     public func getContentCachingCached() -> ContentCachingInfo? {
         let now = Date()
         if cachedContentCaching != nil && now.timeIntervalSince(lastContentCacheCheckTime) < contentCacheInterval {
@@ -570,6 +569,7 @@ public final class MetricsCollector {
         return fallbackCache ?? "不支持"
     }
 
+    // 方案 1：读取全部 ps 行并在 Swift 内存中按真实物理 RSS 精确排序，彻底杜绝 ps -m 错乱导致大虚拟机消失
     public func getRealTopProcesses() -> (top: [TopProcess], processCount: Int) {
         let now = Date()
         if now.timeIntervalSince(lastProcessCheckTime) < processInterval && !cachedTopProcesses.isEmpty {
@@ -578,10 +578,17 @@ public final class MetricsCollector {
 
         let task = Process()
         task.launchPath = "/bin/ps"
-        task.arguments = ["-Aceo", "%cpu,rss,comm", "-m"]
+        task.arguments = ["-Aceo", "%cpu,rss,comm"]
         let pipe = Pipe()
         task.standardOutput = pipe
-        task.launch()
+        task.standardError = FileHandle.nullDevice
+
+        do {
+            try task.run()
+        } catch {
+            return (cachedTopProcesses, cachedProcessCount)
+        }
+
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         task.waitUntilExit()
 
@@ -589,16 +596,17 @@ public final class MetricsCollector {
             return (cachedTopProcesses, cachedProcessCount)
         }
 
-        var result: [TopProcess] = []
-        let lines = output.components(separatedBy: "\n")
-        let totalCount = max(0, lines.count - 2)
+        let lines = output.components(separatedBy: "\n").dropFirst()
+        var totalCount = 0
+        var parsed: [(process: TopProcess, rssKB: Int)] = []
+        parsed.reserveCapacity(128)
 
-        for line in lines.dropFirst() {
-            if result.count >= 10 { break }
-            let parts = line.trimmingCharacters(in: .whitespaces)
-                .components(separatedBy: .whitespaces)
-                .filter { !$0.isEmpty }
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+            totalCount += 1
 
+            let parts = trimmed.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
             if parts.count >= 3 {
                 let cpuVal = Double(parts[0]) ?? 0.0
                 let rssKB = Int(parts[1]) ?? 0
@@ -606,16 +614,24 @@ public final class MetricsCollector {
                 let fullPath = parts[2...].joined(separator: " ")
                 let name = URL(fileURLWithPath: fullPath).lastPathComponent
                 if !name.isEmpty && memMB > 0 {
-                    result.append(TopProcess(name: name, cpu: cpuVal, memMB: memMB))
+                    parsed.append((TopProcess(name: name, cpu: cpuVal, memMB: memMB), rssKB))
                 }
             }
         }
 
-        cachedTopProcesses = result
+        parsed.sort {
+            if $0.rssKB != $1.rssKB {
+                return $0.rssKB > $1.rssKB
+            }
+            return $0.process.cpu > $1.process.cpu
+        }
+
+        let top10 = parsed.prefix(10).map { $0.process }
+        cachedTopProcesses = Array(top10)
         cachedProcessCount = totalCount
         lastProcessCheckTime = now
 
-        return (result, totalCount)
+        return (cachedTopProcesses, cachedProcessCount)
     }
 
     public func collectPayload() -> MetricsPayload {
