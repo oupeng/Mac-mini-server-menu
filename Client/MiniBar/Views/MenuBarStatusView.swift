@@ -3,14 +3,16 @@ import SwiftUI
 struct MenuBarStatusView: View {
     @ObservedObject var vm: MonitorViewModel
 
-    private let totalWidth: CGFloat = 275.0
-    private let barHeight: CGFloat = 22.0
+    static let onlineWidth: CGFloat = 313.0
+    static let offlineWidth: CGFloat = 32.0
+    static let barHeight: CGFloat = 22.0
 
     var body: some View {
-        let kernelLevel = vm.data?.kernelHealth?.healthLevel(processCount: vm.data?.processCount ?? 0) ?? 1
+        if vm.isOnline, let d = vm.data {
+            let kernelLevel = d.kernelHealth?.healthLevel(processCount: d.processCount ?? 0) ?? 1
+            let ledColor: Color = kernelLevel >= 3 ? .red : (kernelLevel == 2 ? .yellow : .white)
 
-        HStack(spacing: 5) {
-            if vm.isOnline, let d = vm.data {
+            HStack(spacing: 5) {
                 // 1. 温控与功耗
                 HStack(spacing: 3) {
                     Text("\(Int(d.cpuTemp))°")
@@ -56,7 +58,7 @@ struct MenuBarStatusView: View {
                     Text("M")
                         .font(.system(size: 8, weight: .heavy))
                         .foregroundColor(memColor == .white ? .white.opacity(0.6) : memColor)
-                    
+
                     WideAreaSparkline(data: vm.memPressureHistory, tint: memColor)
                         .frame(width: 30, height: 15)
                 }
@@ -89,27 +91,21 @@ struct MenuBarStatusView: View {
                     .frame(width: 30, height: 15)
                 }
                 .frame(width: 44, alignment: .center)
-            } else {
-                HStack(spacing: 5) {
-                    Image(systemName: "desktopcomputer.trianglebadge.exclamationmark")
-                        .font(.system(size: 11))
-                        .foregroundColor(.white)
-                    Text("Mac mini 离线")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white.opacity(0.7))
-                }
-                .frame(width: totalWidth, alignment: .center)
+
+                WhiteDivider()
+
+                // 6. Mac mini 硬件健康指示灯图标
+                MacMiniStatusIcon(ledColor: ledColor, ledOpacity: 1.0)
+                    .frame(width: 24, height: 15)
             }
-        }
-        .padding(.horizontal, 4)
-        .frame(width: totalWidth, height: barHeight)
-        .overlay(alignment: .topLeading) {
-            if vm.isOnline && kernelLevel >= 2 {
-                Circle()
-                    .fill(kernelLevel >= 3 ? Color.red : Color.yellow)
-                    .frame(width: 4.5, height: 4.5)
-                    .offset(x: 3, y: 3)
-            }
+            .padding(.horizontal, 4)
+            .frame(width: Self.onlineWidth, height: Self.barHeight)
+        } else {
+            MacMiniStatusIcon(
+                ledColor: .white,
+                ledOpacity: vm.offlineLedOn ? 1.0 : 0.12
+            )
+            .frame(width: Self.offlineWidth, height: Self.barHeight, alignment: .center)
         }
     }
 
@@ -120,6 +116,53 @@ struct MenuBarStatusView: View {
         } else {
             return String(format: "%.0fM", kb / 1024.0)
         }
+    }
+}
+
+struct MacMiniStatusIcon: View {
+    let ledColor: Color
+    let ledOpacity: Double
+
+    private let bodyWidth: CGFloat = 22.0
+    private let bodyHeight: CGFloat = 9.2
+    private let baseHeight: CGFloat = 2.0
+
+    var body: some View {
+        Canvas { context, size in
+            let totalHeight = bodyHeight + baseHeight
+            let originX = (size.width - bodyWidth) / 2.0
+            let originY = (size.height - totalHeight) / 2.0
+
+            // 1. 底部内缩斜角底座（在机身下方，略微向内收窄）
+            var basePath = Path()
+            let baseTopY = originY + bodyHeight
+            let baseBottomY = baseTopY + baseHeight
+            basePath.move(to: CGPoint(x: originX + 2.2, y: baseTopY))
+            basePath.addLine(to: CGPoint(x: originX + bodyWidth - 2.2, y: baseTopY))
+            basePath.addLine(to: CGPoint(x: originX + bodyWidth - 3.6, y: baseBottomY))
+            basePath.addLine(to: CGPoint(x: originX + 3.6, y: baseBottomY))
+            basePath.closeSubpath()
+            context.fill(basePath, with: .color(Color.white.opacity(0.5)))
+
+            // 2. Mac mini 机身正面轮廓（1B-B 线性描边 + 微透填充）
+            let bodyRect = CGRect(x: originX, y: originY, width: bodyWidth, height: bodyHeight)
+            let bodyPath = Path(roundedRect: bodyRect, cornerRadius: 1.6)
+            context.fill(bodyPath, with: .color(Color.white.opacity(0.14)))
+            context.stroke(bodyPath, with: .color(Color.white), lineWidth: 1.05)
+
+            // 3. 右侧状态指示灯（正常白灯 / 预警黄灯 / 危险红灯 / 断连白灯闪烁）
+            let ledDiameter: CGFloat = 2.6
+            let ledCenterX = originX + bodyWidth * 0.74
+            let ledCenterY = originY + bodyHeight * 0.56
+            let ledRect = CGRect(
+                x: ledCenterX - ledDiameter / 2.0,
+                y: ledCenterY - ledDiameter / 2.0,
+                width: ledDiameter,
+                height: ledDiameter
+            )
+            context.fill(Path(ellipseIn: ledRect), with: .color(ledColor.opacity(ledOpacity)))
+        }
+        .frame(width: 24, height: 15)
     }
 }
 
