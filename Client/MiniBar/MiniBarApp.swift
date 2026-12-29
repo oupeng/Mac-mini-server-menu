@@ -17,8 +17,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var viewModel: MonitorViewModel!
     private var cancellables = Set<AnyCancellable>()
 
-    private let fixedBarWidth: CGFloat = 275.0
-
     private var floatingPanel: ModernFloatingPanel!
     private var hostingController: NSHostingController<DetailPopoverView>!
     private var outsideClickMonitor: Any?
@@ -28,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         viewModel = MonitorViewModel()
 
-        statusItem = NSStatusBar.system.statusItem(withLength: fixedBarWidth)
+        statusItem = NSStatusBar.system.statusItem(withLength: MenuBarStatusView.offlineWidth)
         guard let button = statusItem.button else { return }
 
         renderMenuBarImage()
@@ -56,16 +54,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupDisplaySleepWatchers() {
         let wsCenter = NSWorkspace.shared.notificationCenter
-        
+
         wsCenter.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.isDisplaySleeping = true
+                self?.viewModel.setDisplaySleeping(true)
             }
         }
-        
+
         wsCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.isDisplaySleeping = false
+                self?.viewModel.setDisplaySleeping(false)
                 self?.renderMenuBarImage()
             }
         }
@@ -74,8 +74,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     private func renderMenuBarImage() {
         if isDisplaySleeping { return }
-        
+
         guard let button = statusItem?.button else { return }
+
+        let targetWidth = (viewModel.isOnline && viewModel.data != nil)
+            ? MenuBarStatusView.onlineWidth
+            : MenuBarStatusView.offlineWidth
 
         let view = MenuBarStatusView(vm: viewModel)
         let renderer = ImageRenderer(content: view)
@@ -85,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             image.isTemplate = false
             button.image = image
             button.imagePosition = .imageOnly
-            statusItem.length = fixedBarWidth
+            statusItem.length = targetWidth
         }
     }
 
@@ -106,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let currentScreen = win.screen ?? NSScreen.main ?? NSScreen.screens[0]
         let targetX = barScreenRect.midX - (panelWidth / 2.0)
         let safeX = max(currentScreen.visibleFrame.minX + 10.0, min(currentScreen.visibleFrame.maxX - panelWidth - 10.0, targetX))
-        
+
         // 底部防裁切保护：若笔记本小屏高度紧凑，确保面板底端不被 Dock/屏幕底边挡住
         let rawY = barScreenRect.minY - panelHeight - 6.0
         let safeY = max(currentScreen.visibleFrame.minY + 10.0, rawY)
