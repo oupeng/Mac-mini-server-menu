@@ -93,7 +93,10 @@ public final class MonitorViewModel: ObservableObject {
     @AppStorage("serverPort") public var serverPort: Int = 29876
 
     @Published public var data: MetricsData?
-    @Published public var isOnline: Bool = false
+    @Published public var isOnline: Bool = false {
+        didSet { updateOfflineBlinkTimer() }
+    }
+    @Published public var offlineLedOn: Bool = true
 
     @Published public var cpuHistory: [Double] = Array(repeating: 0.0, count: 18)
     @Published public var memPressureHistory: [Double] = Array(repeating: 0.0, count: 18)
@@ -104,12 +107,39 @@ public final class MonitorViewModel: ObservableObject {
 
     private var webSocketTask: URLSessionWebSocketTask?
     private var pingTimer: Timer?
+    private var offlineBlinkTimer: Timer?
+    private var isDisplaySleeping: Bool = false
     private var urlSession: URLSession?
     private var reconnectWorkItem: DispatchWorkItem?
 
     public init() {
         setupSession()
+        updateOfflineBlinkTimer()
         connectWebSocket()
+    }
+
+    public func setDisplaySleeping(_ sleeping: Bool) {
+        isDisplaySleeping = sleeping
+        updateOfflineBlinkTimer()
+    }
+
+    private func updateOfflineBlinkTimer() {
+        let shouldBlink = !isOnline && !isDisplaySleeping
+        if shouldBlink {
+            guard offlineBlinkTimer == nil else { return }
+            offlineLedOn = true
+            offlineBlinkTimer = Timer.scheduledTimer(withTimeInterval: 0.65, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.offlineLedOn.toggle()
+                }
+            }
+        } else {
+            offlineBlinkTimer?.invalidate()
+            offlineBlinkTimer = nil
+            if !offlineLedOn {
+                offlineLedOn = true
+            }
+        }
     }
 
     private func setupSession() {
