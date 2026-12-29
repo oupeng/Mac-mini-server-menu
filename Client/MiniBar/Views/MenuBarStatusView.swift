@@ -3,8 +3,8 @@ import SwiftUI
 struct MenuBarStatusView: View {
     @ObservedObject var vm: MonitorViewModel
 
-    static let onlineWidth: CGFloat = 313.0
-    static let offlineWidth: CGFloat = 32.0
+    static let onlineWidth: CGFloat = 315.0
+    static let offlineWidth: CGFloat = 28.0
     static let barHeight: CGFloat = 22.0
 
     var body: some View {
@@ -12,91 +12,95 @@ struct MenuBarStatusView: View {
             let kernelLevel = d.kernelHealth?.healthLevel(processCount: d.processCount ?? 0) ?? 1
             let ledColor: Color = kernelLevel >= 3 ? .red : (kernelLevel == 2 ? .yellow : .white)
 
-            HStack(spacing: 5) {
-                // 1. 温控与功耗
-                HStack(spacing: 3) {
-                    Text("\(Int(d.cpuTemp))°")
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                        .foregroundColor(.white)
-                    Text("\(Int(d.powerWatts))W")
-                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                        .foregroundColor(.white.opacity(0.65))
-                }
-                .monospacedDigit()
-                .frame(width: 52, alignment: .center)
-
-                WhiteDivider()
-
-                // 2. 实时网络吞吐
-                VStack(alignment: .trailing, spacing: 0) {
-                    HStack(spacing: 1) {
-                        Text("↓")
-                            .font(.system(size: 7.5, weight: .bold))
-                            .foregroundColor(.white.opacity(0.6))
-                        Text(formatSpeedNoDecimal(d.netRxBytesPerSec))
+            HStack(spacing: 0) {
+                HStack(spacing: 5) {
+                    // 1. 温控与功耗
+                    HStack(spacing: 3) {
+                        Text("\(Int(d.cpuTemp))°")
+                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                             .foregroundColor(.white)
+                        Text("\(Int(d.powerWatts))W")
+                            .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                            .foregroundColor(.white.opacity(0.65))
                     }
-                    HStack(spacing: 1) {
-                        Text("↑")
-                            .font(.system(size: 7.5, weight: .bold))
+                    .monospacedDigit()
+                    .frame(width: 52, alignment: .center)
+
+                    WhiteDivider()
+
+                    // 2. 实时网络吞吐
+                    VStack(alignment: .trailing, spacing: 0) {
+                        HStack(spacing: 1) {
+                            Text("↓")
+                                .font(.system(size: 7.5, weight: .bold))
+                                .foregroundColor(.white.opacity(0.6))
+                            Text(formatSpeedNoDecimal(d.netRxBytesPerSec))
+                                .foregroundColor(.white)
+                        }
+                        HStack(spacing: 1) {
+                            Text("↑")
+                                .font(.system(size: 7.5, weight: .bold))
+                                .foregroundColor(.white.opacity(0.6))
+                            Text(formatSpeedNoDecimal(d.netTxBytesPerSec))
+                                .foregroundColor(.white.opacity(0.85))
+                        }
+                    }
+                    .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                    .monospacedDigit()
+                    .frame(width: 44, alignment: .trailing)
+
+                    WhiteDivider()
+
+                    // 3. 内存压力面积图
+                    let pressure = d.memPressureLevel ?? 1
+                    let memColor: Color = pressure >= 4 ? .red : (pressure >= 2 ? .yellow : .white)
+
+                    HStack(spacing: 3) {
+                        Text("M")
+                            .font(.system(size: 8, weight: .heavy))
+                            .foregroundColor(memColor == .white ? .white.opacity(0.6) : memColor)
+
+                        WideAreaSparkline(data: vm.memPressureHistory, tint: memColor)
+                            .frame(width: 30, height: 15)
+                    }
+                    .frame(width: 44, alignment: .center)
+
+                    WhiteDivider()
+
+                    // 4. CPU 实时曲线
+                    HStack(spacing: 3) {
+                        Text("C")
+                            .font(.system(size: 8, weight: .heavy))
                             .foregroundColor(.white.opacity(0.6))
-                        Text(formatSpeedNoDecimal(d.netTxBytesPerSec))
-                            .foregroundColor(.white.opacity(0.85))
+                        WideAreaSparkline(data: vm.cpuHistory, tint: .white)
+                            .frame(width: 30, height: 15)
                     }
-                }
-                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                .monospacedDigit()
-                .frame(width: 44, alignment: .trailing)
+                    .frame(width: 44, alignment: .center)
 
-                WhiteDivider()
+                    WhiteDivider()
 
-                // 3. 内存压力面积图
-                let pressure = d.memPressureLevel ?? 1
-                let memColor: Color = pressure >= 4 ? .red : (pressure >= 2 ? .yellow : .white)
+                    // 5. 磁盘活动
+                    HStack(spacing: 3) {
+                        Image(systemName: "internaldrive")
+                            .font(.system(size: 9.5))
+                            .foregroundColor(.white.opacity(0.6))
 
-                HStack(spacing: 3) {
-                    Text("M")
-                        .font(.system(size: 8, weight: .heavy))
-                        .foregroundColor(memColor == .white ? .white.opacity(0.6) : memColor)
-
-                    WideAreaSparkline(data: vm.memPressureHistory, tint: memColor)
+                        WideDualSparkline(
+                            topData: vm.diskReadHistory,
+                            bottomData: vm.diskWriteHistory
+                        )
                         .frame(width: 30, height: 15)
+                    }
+                    .frame(width: 44, alignment: .center)
                 }
-                .frame(width: 44, alignment: .center)
 
+                // 左侧分隔线，并与 Mac mini 图标拉开与右侧一致的间距
                 WhiteDivider()
+                    .padding(.leading, 6)
+                    .padding(.trailing, 10)
 
-                // 4. CPU 实时曲线
-                HStack(spacing: 3) {
-                    Text("C")
-                        .font(.system(size: 8, weight: .heavy))
-                        .foregroundColor(.white.opacity(0.6))
-                    WideAreaSparkline(data: vm.cpuHistory, tint: .white)
-                        .frame(width: 30, height: 15)
-                }
-                .frame(width: 44, alignment: .center)
-
-                WhiteDivider()
-
-                // 5. 磁盘活动
-                HStack(spacing: 3) {
-                    Image(systemName: "internaldrive")
-                        .font(.system(size: 9.5))
-                        .foregroundColor(.white.opacity(0.6))
-
-                    WideDualSparkline(
-                        topData: vm.diskReadHistory,
-                        bottomData: vm.diskWriteHistory
-                    )
-                    .frame(width: 30, height: 15)
-                }
-                .frame(width: 44, alignment: .center)
-
-                WhiteDivider()
-
-                // 6. Mac mini 硬件健康指示灯图标
+                // 6. Mac mini 硬件健康指示灯图标（对齐右侧系统图标纯白风格）
                 MacMiniStatusIcon(ledColor: ledColor, ledOpacity: 1.0)
-                    .frame(width: 24, height: 15)
             }
             .padding(.horizontal, 4)
             .frame(width: Self.onlineWidth, height: Self.barHeight)
@@ -123,9 +127,9 @@ struct MacMiniStatusIcon: View {
     let ledColor: Color
     let ledOpacity: Double
 
-    private let bodyWidth: CGFloat = 22.0
-    private let bodyHeight: CGFloat = 9.2
-    private let baseHeight: CGFloat = 2.0
+    private let bodyWidth: CGFloat = 18.0
+    private let bodyHeight: CGFloat = 8.0
+    private let baseHeight: CGFloat = 1.8
 
     var body: some View {
         Canvas { context, size in
@@ -133,27 +137,30 @@ struct MacMiniStatusIcon: View {
             let originX = (size.width - bodyWidth) / 2.0
             let originY = (size.height - totalHeight) / 2.0
 
-            // 1. 底部内缩斜角底座（在机身下方，略微向内收窄）
+            // 1. 底部内缩斜角底座（镂空纯白细线，与右侧图标同质感）
             var basePath = Path()
             let baseTopY = originY + bodyHeight
             let baseBottomY = baseTopY + baseHeight
-            basePath.move(to: CGPoint(x: originX + 2.2, y: baseTopY))
-            basePath.addLine(to: CGPoint(x: originX + bodyWidth - 2.2, y: baseTopY))
-            basePath.addLine(to: CGPoint(x: originX + bodyWidth - 3.6, y: baseBottomY))
-            basePath.addLine(to: CGPoint(x: originX + 3.6, y: baseBottomY))
+            basePath.move(to: CGPoint(x: originX + 2.4, y: baseTopY))
+            basePath.addLine(to: CGPoint(x: originX + bodyWidth - 2.4, y: baseTopY))
+            basePath.addLine(to: CGPoint(x: originX + bodyWidth - 3.4, y: baseBottomY))
+            basePath.addLine(to: CGPoint(x: originX + 3.4, y: baseBottomY))
             basePath.closeSubpath()
-            context.fill(basePath, with: .color(Color.white.opacity(0.5)))
+            context.stroke(
+                basePath,
+                with: .color(Color.white),
+                style: StrokeStyle(lineWidth: 1.05, lineCap: .round, lineJoin: .round)
+            )
 
-            // 2. Mac mini 机身正面轮廓（1B-B 线性描边 + 微透填充）
+            // 2. Mac mini 机身正面轮廓（镂空纯白描边，对齐右侧图标亮度）
             let bodyRect = CGRect(x: originX, y: originY, width: bodyWidth, height: bodyHeight)
-            let bodyPath = Path(roundedRect: bodyRect, cornerRadius: 1.6)
-            context.fill(bodyPath, with: .color(Color.white.opacity(0.14)))
-            context.stroke(bodyPath, with: .color(Color.white), lineWidth: 1.05)
+            let bodyPath = Path(roundedRect: bodyRect, cornerRadius: 1.5)
+            context.stroke(bodyPath, with: .color(Color.white), lineWidth: 1.2)
 
-            // 3. 右侧状态指示灯（正常白灯 / 预警黄灯 / 危险红灯 / 断连白灯闪烁）
-            let ledDiameter: CGFloat = 2.6
+            // 3. 右侧状态指示灯（正常纯白 / 预警黄 / 危险红 / 断连闪烁）
+            let ledDiameter: CGFloat = 2.4
             let ledCenterX = originX + bodyWidth * 0.74
-            let ledCenterY = originY + bodyHeight * 0.56
+            let ledCenterY = originY + bodyHeight * 0.54
             let ledRect = CGRect(
                 x: ledCenterX - ledDiameter / 2.0,
                 y: ledCenterY - ledDiameter / 2.0,
@@ -162,7 +169,7 @@ struct MacMiniStatusIcon: View {
             )
             context.fill(Path(ellipseIn: ledRect), with: .color(ledColor.opacity(ledOpacity)))
         }
-        .frame(width: 24, height: 15)
+        .frame(width: 20, height: 15)
     }
 }
 
