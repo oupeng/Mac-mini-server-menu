@@ -3,7 +3,7 @@ import SwiftUI
 struct MenuBarStatusView: View {
     @ObservedObject var vm: MonitorViewModel
 
-    static let onlineWidth: CGFloat = 315.0
+    static let onlineWidth: CGFloat = 319.0
     static let offlineWidth: CGFloat = 28.0
     static let barHeight: CGFloat = 22.0
 
@@ -97,7 +97,7 @@ struct MenuBarStatusView: View {
                 // 左侧分隔线，并与 Mac mini 图标拉开与右侧一致的间距
                 WhiteDivider()
                     .padding(.leading, 6)
-                    .padding(.trailing, 10)
+                    .padding(.trailing, 14)
 
                 // 6. Mac mini 硬件健康指示灯图标（对齐右侧系统图标纯白风格）
                 MacMiniStatusIcon(ledColor: ledColor, ledOpacity: 1.0)
